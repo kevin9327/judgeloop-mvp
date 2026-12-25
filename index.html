@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="DAKER 3원 하이브리드 심사(AI 패널, ELO 상호평가, 인간 심사위원)를 3개 HITL 게이트로 오케스트레이션하는 Zero-Key 정적 웹 프로토타입입니다.">
+  <title>DAKER JudgeLoop: 3원 하이브리드 심사 HITL 오케스트레이션 MVP</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="container app-header-inner">
+      <div class="brand-wrap">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <path d="m9 12 2 2 4-4"></path>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">DAKER JudgeLoop</div>
+          <div class="brand-desc">AI 패널, 상호평가, 인간 심사위원 3-Gate 오케스트레이션 (Zero-Key 정적 웹)</div>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <div class="role-tray" role="group" aria-label="역할 전환">
+          <button type="button" class="role-btn active" id="roleBtnParticipant" data-role="participant">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+            참가자
+          </button>
+          <button type="button" class="role-btn" id="roleBtnOperator" data-role="operator">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+            DACON 운영진
+          </button>
+          <button type="button" class="role-btn" id="roleBtnJudge" data-role="judge">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"></path><path d="m8 7 4-4 4 4"></path><path d="M3 12h18"></path></svg>
+            인간 심사위원
+          </button>
+        </div>
+        <button type="button" class="key key--warn" id="btnLoadFailurePresets">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>
+          5대 장애 시나리오 프리셋 로드
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container workspace-main">
+    <noscript>
+      <div class="notice-strip notice-strip--warn">
+        자바스크립트가 비활성화되어 정적 안내 모드로 표시됩니다. 본 프로토타입은 30건 제출물 프리셋, PDF 바이트 스캐너, 캘리브레이션 산점도, 체류시간 감쇠를 브라우저 로컬에서 실행합니다.
+      </div>
+    </noscript>
+
+    <!-- Active Role Context -->
+    <section class="context-strip" id="roleBanner" aria-live="polite">
+      <div class="context-main">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 16v-4"></path><path d="M12 8h.01"></path></svg>
+        <span id="roleBannerText">현재 역할: 참가자 모드. 로컬 PDF 자가검증, 500B 빈화면 확인, 버전 Diff 롤백 및 팀장 2단계 최종제출을 실행할 수 있습니다.</span>
+      </div>
+      <div class="context-meta" id="roleBannerMeta">외부 키 없음 / 브라우저 로컬 실행</div>
+    </section>
+
+    <!-- Live KPI Ledger -->
+    <section class="kpi-ledger" aria-label="핵심 운영 지표">
+      <div class="kpi-cell">
+        <div class="kpi-label">전체 제출물 (프리셋)</div>
+        <div class="kpi-value" id="kpiTotal">30건</div>
+        <div class="kpi-note" id="kpiTotalNote">정상 24 / 경고 3 / 보류 3</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">보류 격리 대기열</div>
+        <div class="kpi-value kpi-value--danger" id="kpiPending">3건</div>
+        <div class="kpi-note">자동 실격 금지 (운영진 확인 필수)</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">Gate 2 우선 검토 큐</div>
+        <div class="kpi-value kpi-value--accent" id="kpiPriority">8건</div>
+        <div class="kpi-note">커트라인 25~35위 / 분산 σ≥10 / 괴리 |Δ|≥15</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">상호평가 유효 투표</div>
+        <div class="kpi-value kpi-value--warn" id="kpiEloVotes">0 / 10회</div>
+        <div class="kpi-note" id="kpiEloNote">No Vote, No Gain 요건 추적</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">불변 감사로그 기록</div>
+        <div class="kpi-value kpi-value--success" id="kpiAuditCount">5건</div>
+        <div class="kpi-note" id="kpiReleaseState">피드백 발행 잠금 상태</div>
+      </div>
+    </section>
+
+    <!-- 3-Gate and Audit Tab Navigation -->
+    <nav class="gate-nav" role="tablist" aria-label="3-Gate 단계 선택">
+      <button type="button" class="gate-tab active" role="tab" aria-selected="true" id="tabGate1" data-gate="gate1">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+        Gate 1: Pre-Flight
+        <span class="gate-count" id="tabBadgeGate1">30</span>
+      </button>
+      <button type="button" class="gate-tab" role="tab" aria-selected="false" id="tabGate2" data-gate="gate2">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
+        Gate 2: Calibration
+        <span class="gate-count" id="tabBadgeGate2">8</span>
+      </button>
+      <button type="button" class="gate-tab" role="tab" aria-selected="false" id="tabGate3" data-gate="gate3">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+        Gate 3: 상호평가 피드백
+        <span class="gate-count" id="tabBadgeGate3">잠금</span>
+      </button>
+      <button type="button" class="gate-tab" role="tab" aria-selected="false" id="tabAudit" data-gate="audit">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><line x1="8" y1="11" x2="16" y2="11"></line><line x1="8" y1="15" x2="13" y2="15"></line></svg>
+        불변 감사로그
+        <span class="gate-count" id="tabBadgeAudit">5</span>
+      </button>
+    </nav>
+
+    <!-- ================================================================ -->
+    <!-- GATE 1: PRE-FLIGHT AND INTEGRITY                                 -->
+    <!-- ================================================================ -->
+    <section class="gate-panel active" id="panelGate1" role="tabpanel" aria-labelledby="tabGate1">
+      <div class="split-grid">
+        <div class="stack-gap">
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                실시간 로컬 문서 바이트 스캐너
+              </h2>
+              <span class="panel-sub">서버 전송 0% / 브라우저 로컬 즉시 분석</span>
+            </div>
+            <div class="panel-body">
+              <div class="dropzone" id="pdfDropzone" tabindex="0" role="button" aria-label="로컬 PDF 파일 드래그 앤 드롭 또는 클릭하여 업로드">
+                <input type="file" id="pdfFileInput" accept=".pdf,application/pdf" hidden>
+                <div class="dropzone-icon" aria-hidden="true">
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path><polyline points="14 2 14 8 20 8"></polyline><path d="M12 18v-6"></path><path d="m9 15 3-3 3 3"></path></svg>
+                </div>
+                <div class="dropzone-title">실제 로컬 .pdf 파일을 드래그 앤 드롭하거나 클릭해 선택하세요</div>
+                <div class="dropzone-desc">용량 ≤20MB, %PDF- 헤더, /Encrypt 암호화, /Page 페이지 수, 텍스트 레이어, 비가시 인젝션 패턴 실시간 검증</div>
+              </div>
+
+              <div class="sample-row">
+                <button type="button" class="key key--sm" id="btnSampleNormal">정상 파일 테스트</button>
+                <button type="button" class="key key--sm key--danger" id="btnSampleInjection">인젝션 파일 테스트</button>
+                <button type="button" class="key key--sm key--warn" id="btnSampleEncrypted">암호화 파일 테스트</button>
+                <button type="button" class="key key--sm key--warn" id="btnSampleScanned">스캔본 파일 테스트</button>
+              </div>
+
+              <div id="pdfScanOutput" class="check-ledger" aria-live="polite"></div>
+              <div id="pdfScanSummary" class="notice-strip notice-strip--safe" style="margin-top: var(--space-sm); margin-bottom: 0;">
+                <span>파일을 업로드하거나 위 바이트 테스트 버튼을 누르면 실제 문서 구조 스캔 결과가 표시됩니다.</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- URL 500B Blank SPA Checker, Version Diff and 2-Step Final Submit -->
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+                배포 주소 빈화면 검증, 버전 Diff 롤백 및 최종제출
+              </h2>
+              <span class="status-tag status-tag--info" id="activeSubBadge">Sub-001</span>
+            </div>
+            <div class="panel-body">
+              <div class="url-row">
+                <input type="url" class="field-input" id="urlCheckInput" value="https://judgeloop-demo.vercel.app" aria-label="배포 주소 검증 입력">
+                <button type="button" class="key key--sm" id="btnCheckUrl">실렌더링 검증</button>
+                <button type="button" class="key key--sm key--success" id="btnFixBlankUrl">Zero-Key 폴백 복구</button>
+              </div>
+              <div class="snapshot-box" id="urlSnapshotBox">
+                <div>
+                  <div class="ledger-row-title" id="urlSnapshotTitle">응답 200 정상 / 렌더링 84,200 bytes</div>
+                  <div class="ledger-row-sub" id="urlSnapshotDesc">콘솔 치명 오류 0건 / 키 요구 모달 없음</div>
+                </div>
+                <span class="status-tag status-tag--pass" id="urlSnapshotStatus">정상</span>
+              </div>
+
+              <hr class="panel-divider">
+
+              <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:var(--space-xs); margin-bottom:var(--space-xs);">
+                <strong style="font-size: var(--text-sm);">버전 스냅샷 및 동시편집 Diff (덮어쓰기 방지)</strong>
+                <div style="display:flex; gap:var(--space-xs); flex-wrap:wrap;">
+                  <button type="button" class="key key--sm key--warn" id="btnRollbackV2">v2 안전본으로 롤백</button>
+                  <button type="button" class="key key--sm key--primary" id="btnOpenFinalSubmit">팀장 최종제출 확정</button>
+                </div>
+              </div>
+              <div id="versionTimelineText" class="ledger-row-sub" style="margin-bottom: var(--space-xs);"></div>
+              <div class="graphite-pane" id="versionDiffPane"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: 30-Submission Pre-Flight and Pending X-Ray Triage Queue -->
+        <div class="stack-gap">
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
+                30건 제출물 프리셋 및 보류 격리 큐
+              </h2>
+              <span class="panel-sub" id="gate1ListCount">30건 표시 중</span>
+            </div>
+            <div class="panel-body">
+              <div class="filter-strip" id="gate1Filters" role="group" aria-label="제출물 상태 필터">
+                <button type="button" class="filter-btn active" data-filter="ALL">전체 (30)</button>
+                <button type="button" class="filter-btn" data-filter="FAILURES">5대 장애 시나리오</button>
+                <button type="button" class="filter-btn" data-filter="PENDING">보류 격리</button>
+                <button type="button" class="filter-btn" data-filter="WARN">경고 항목</button>
+                <button type="button" class="filter-btn" data-filter="PASS">정상 통과</button>
+              </div>
+              <div class="ledger-list" id="gate1SubmissionList"></div>
+            </div>
+          </div>
+
+          <!-- Operator X-Ray Pending Inspector -->
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                운영진 X-Ray 무결성 검사기 (Gate 1)
+              </h2>
+              <span class="status-tag status-tag--pending" id="xraySubStatus">선택됨</span>
+            </div>
+            <div class="panel-body">
+              <div class="notice-strip notice-strip--safe">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg>
+                <span>안전 원칙: 단독 자동 실격 절대 금지. 모든 보류 건은 운영진이 원문 레이어를 확인하고 사유와 함께 판정합니다.</span>
+              </div>
+              <div id="xrayDetailsBox" class="notice-strip notice-strip--danger" style="flex-direction: column;"></div>
+              <label for="triageReasonInput" class="kpi-label" style="display:block; margin-bottom:var(--space-2xs);">운영진 판정 사유 (불변 감사로그 필수 기재)</label>
+              <textarea id="triageReasonInput" class="field-textarea" placeholder="예: p.14 비가시 레이어 실물 확인 완료, 오탐 해제 또는 규정 위반 보류 확정"></textarea>
+              <div style="display:flex; flex-wrap:wrap; gap:var(--space-xs); margin-top:var(--space-sm);">
+                <button type="button" class="key key--sm key--success" id="btnTriageApprove">정상 복귀 (오탐 해제)</button>
+                <button type="button" class="key key--sm key--warn" id="btnTriageClarify">소명 및 재제출 요청</button>
+                <button type="button" class="key key--sm key--danger" id="btnTriageHold">규정 위반 보류 확정</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- GATE 2: HYBRID CALIBRATION WORKBENCH                             -->
+    <!-- ================================================================ -->
+    <section class="gate-panel" id="panelGate2" role="tabpanel" aria-labelledby="tabGate2">
+      <div class="split-grid--wide">
+        <div class="stack-gap">
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="7.5" r="2.5"></circle><circle cx="17.5" cy="11.5" r="2.5"></circle><circle cx="11.5" cy="17.5" r="2.5"></circle><line x1="3" y1="21" x2="21" y2="21"></line><line x1="3" y1="3" x2="3" y2="21"></line></svg>
+                30건 산점도 (모델 패널 평균 대 인간 점수)
+              </h2>
+              <div style="display:flex; align-items:center; gap:var(--space-xs); flex-wrap:wrap;">
+                <span class="mono-val" id="verbosityRBadge">장문 편향 r = 0.000</span>
+                <button type="button" class="key key--sm" id="btnToggleBlind" aria-pressed="false">
+                  블라인드 모드 (모델 점수 숨김): 끔
+                </button>
+              </div>
+            </div>
+            <div class="panel-body">
+              <div class="svg-stage" id="scatterStage">
+                <svg id="calibrationScatterSvg" viewBox="0 0 640 320" width="100%" height="300" role="img" aria-label="30건 제출물 모델 패널 대 인간 점수 산점도"></svg>
+                <div class="scatter-tooltip" id="scatterTooltip"></div>
+              </div>
+              <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:var(--space-xs); margin-top:var(--space-xs); font-size: var(--text-xs); color: var(--color-muted);">
+                <span>커트라인 밴드: 25~35위 (본 30건 데모 25~30위 자동 매핑)</span>
+                <span>점을 클릭하면 아래 원문 근거 뷰어와 보정 슬라이더가 즉시 동기화됩니다.</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Left Document Excerpt with Evidence Highlight Jump -->
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>
+                원문 근거 대조 뷰어 (Evidence Highlight Jump)
+              </h2>
+              <span class="mono-val" id="docViewerTitle">Sub-030</span>
+            </div>
+            <div class="panel-body">
+              <div class="sample-row" style="margin-top:0; margin-bottom:var(--space-sm);" id="evidenceJumpBar"></div>
+              <div class="doc-pane" id="docViewerBody"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Priority Queue and Human Calibration Sliders -->
+        <div class="stack-gap">
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>
+                자동 우선순위 큐 (Priority 공식 실시간 연산)
+              </h2>
+              <span class="mono-val">0.40*Cutoff + 0.30*min(σ/15,1) + 0.30*min(|Δ|/20,1)</span>
+            </div>
+            <div class="panel-body">
+              <div class="ledger-list" style="max-height: 250px;" id="priorityQueueList"></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line></svg>
+                인간 심사위원 보정 및 실시간 랭킹 재계산
+              </h2>
+              <span class="mono-val" id="calibScoreSummary">합계 0 / 100</span>
+            </div>
+            <div class="panel-body">
+              <div id="calibAiBox" class="notice-strip" style="justify-content:space-between; align-items:center;">
+                <span id="calibAiText">패널 점수 및 분산 정보</span>
+                <span class="mono-val" id="calibRankBadge">현재 순위</span>
+              </div>
+
+              <div class="rubric-ledger" id="rubricSlidersBox"></div>
+
+              <div class="kpi-label">필수 보정 사유 태그 (최소 1개 선택 필수)</div>
+              <div class="reason-group" id="reasonTagGroup"></div>
+
+              <label for="calibNoteInput" class="kpi-label" style="display:block; margin-top:var(--space-xs); margin-bottom:var(--space-2xs);">심사위원 보정 메모 (선택)</label>
+              <input type="text" id="calibNoteInput" class="field-input" style="width:100%;" placeholder="예: 장문 대비 핵심 중단 조건 미흡 확인, 12점 하향 보정">
+
+              <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:var(--space-xs); margin-top:var(--space-sm);">
+                <span class="panel-sub" id="calibDeltaPreview">보정 후 예상 최종 점수(50:50): --</span>
+                <button type="button" class="key key--primary" id="btnCommitCalibration">보정 확정 및 랭킹 재계산</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- GATE 3: ELO ARENA INTEGRITY AND FEEDBACK LOOP                    -->
+    <!-- ================================================================ -->
+    <section class="gate-panel" id="panelGate3" role="tabpanel" aria-labelledby="tabGate3">
+      <div class="stack-gap">
+        <div class="split-grid">
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                실시간 체류시간 감시 (5초 미만 0.25x 감쇠 / 3연속 10초 쿨다운)
+              </h2>
+              <span class="mono-val" id="eloDwellClock">0.00s</span>
+            </div>
+            <div class="panel-body">
+              <div class="meter-track" aria-label="체류시간 진행률">
+                <div class="meter-fill" id="eloDwellBar"></div>
+              </div>
+              <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:var(--space-xs); font-size: var(--text-xs); color: var(--color-ink-2);">
+                <span id="eloDwellStatus">5.00초 미만 클릭 시 즉시 0.25x 가중치 감쇠 경고</span>
+                <span class="mono-val" id="eloStreakCounter">연속 초고속 클릭: 0 / 3회</span>
+              </div>
+              <div class="cooldown-alert" id="eloCooldownBanner" role="alert">
+                <span id="eloCooldownText">3회 연속 5초 미만 클릭 감지: 10초 쿨다운 잠금 활성화</span>
+                <span class="mono-val" id="eloCooldownSec">10.0s</span>
+              </div>
+              <div style="display:flex; flex-wrap:wrap; gap:var(--space-xs); margin-top:var(--space-sm);">
+                <button type="button" class="key key--sm" id="btnShufflePair">좌우 순서 셔플</button>
+                <button type="button" class="key key--sm" id="btnOpenOriginalCompare">원문 대조 모달</button>
+                <button type="button" class="key key--sm" id="btnSkipPair">스킵 (카운트 미인정)</button>
+                <button type="button" class="key key--sm key--danger" id="btnResetDwellFast">타이머 0초 리셋 (초고속 시연)</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+                No Vote, No Gain 진행률 및 편향 감시
+              </h2>
+              <span class="status-tag status-tag--warn" id="noVoteStatusBadge">미달 위험</span>
+            </div>
+            <div class="panel-body">
+              <div style="display:flex; justify-content:space-between; font-size: var(--text-xs);">
+                <span id="noVoteProgressLabel">본인 팀 유효 투표: 0 / 10회 (스킵 0회 제외)</span>
+                <span class="mono-val" id="eloDirectionBias">좌우 비율: 50% / 50%</span>
+              </div>
+              <div class="meter-track">
+                <div class="meter-fill meter-fill--accent" id="noVoteProgressBar"></div>
+              </div>
+              <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:var(--space-xs); margin-top:var(--space-xs);">
+                <span class="panel-sub" id="eloStatsSummary">감쇠 투표: 0건 / 참가팀 완수율: 86.7% (26/30팀)</span>
+                <button type="button" class="key key--sm key--warn" id="btnSendD6Alert">미달 4팀 D-6h 경고 발송</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pairwise 10-Second 5-Slot Comparison Cards -->
+        <div class="arena-grid" id="eloArenaCards">
+          <article class="candidate-col" id="eloCardLeft">
+            <div>
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:var(--space-xs); margin-bottom:var(--space-sm);">
+                <h3 id="eloLeftTitle" style="font-size: var(--text-title);">후보 A</h3>
+                <span class="mono-val" id="eloLeftRating">Rating 1500</span>
+              </div>
+              <div class="slot-list" id="eloLeftSlots"></div>
+            </div>
+            <button type="button" class="key key--primary" id="btnVoteLeft">좌측 후보 우세 선택</button>
+          </article>
+
+          <article class="candidate-col" id="eloCardRight">
+            <div>
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:var(--space-xs); margin-bottom:var(--space-sm);">
+                <h3 id="eloRightTitle" style="font-size: var(--text-title);">후보 B</h3>
+                <span class="mono-val" id="eloRightRating">Rating 1500</span>
+              </div>
+              <div class="slot-list" id="eloRightSlots"></div>
+            </div>
+            <button type="button" class="key key--primary" id="btnVoteRight">우측 후보 우세 선택</button>
+          </article>
+        </div>
+
+        <!-- Human-Gated Feedback Release Panel -->
+        <div class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+              운영진 승인 피드백 발행 게이트 (탈락자 포함 30건 전원 1p 근거 리포트)
+            </h2>
+            <div style="display:flex; flex-wrap:wrap; gap:var(--space-xs);">
+              <button type="button" class="key key--sm key--success" id="btnApproveBatchFeedback">최종 승인 일괄 발행</button>
+              <button type="button" class="key key--sm" id="btnDownloadFeedbackJson">발주처 보고서 내보내기</button>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div id="feedbackLockedView" class="feedback-locked-box">
+              <div style="font-family:var(--font-display); font-weight:600; font-size:var(--text-title); color:var(--color-ink); margin-bottom:var(--space-xs);">
+                피드백 자동 발송 잠금 상태 (Human-Gated Release)
+              </div>
+              <p class="panel-sub" style="margin-inline:auto; margin-bottom:var(--space-sm);">
+                탈락 구간을 포함한 30건의 원문 근거 인용 1페이지 피드백 초안이 준비되었습니다. 운영진 역할로 [최종 승인 일괄 발행]을 눌러 잠금을 해제하세요.
+              </p>
+              <label style="display:inline-flex; align-items:center; gap:var(--space-xs); font-size:var(--text-xs); cursor:pointer;">
+                <input type="checkbox" id="chkReleaseConfirm">
+                환각 근거 매칭 100% 및 민감 표현 부재 샘플 검수를 완료했습니다.
+              </label>
+            </div>
+
+            <div id="feedbackUnlockedView" hidden>
+              <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:var(--space-sm); margin-bottom:var(--space-sm);">
+                <div style="display:flex; align-items:center; gap:var(--space-xs);">
+                  <label for="feedbackSelect" class="kpi-label">발행 완료 리포트 열람 (탈락자 포함 30건):</label>
+                  <select id="feedbackSelect" class="field-select"></select>
+                </div>
+                <span class="status-tag status-tag--pass">운영진 승인 완료 / 30건 발행됨</span>
+              </div>
+              <div class="feedback-sheet" id="feedbackReportSheet"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- AUDIT LOG AND EXPORTS                                            -->
+    <!-- ================================================================ -->
+    <section class="gate-panel" id="panelAudit" role="tabpanel" aria-labelledby="tabAudit">
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+            Immutable Audit Log (해시 체인 기록)
+          </h2>
+          <div style="display:flex; flex-wrap:wrap; gap:var(--space-xs);">
+            <button type="button" class="key key--sm key--primary" id="btnExportAuditJson">감사로그 JSON 다운로드</button>
+            <button type="button" class="key key--sm" id="btnExportAuditCsv">감사로그 CSV 다운로드</button>
+            <button type="button" class="key key--sm" id="btnExportRankingCsv">실시간 30건 랭킹 CSV 다운로드</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>시각</th>
+                  <th>게이트</th>
+                  <th>역할</th>
+                  <th>대상</th>
+                  <th>액션 및 변경 내용</th>
+                  <th>사유</th>
+                  <th>체인 해시</th>
+                </tr>
+              </thead>
+              <tbody id="auditTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <div class="container app-footer-inner">
+      <span>DAKER JudgeLoop: Zero-Dependency Static Prototype (Hallmark Cobalt)</span>
+      <span>외부 리소스 0건 / 로컬 바이트 스캔 / 실시간 Calibration / 밀리초 감쇠</span>
+    </div>
+  </footer>
+
+  <!-- Modal 1: 5 Failure Scenarios Preset Drawer -->
+  <div class="modal-backdrop" id="modalPresets" role="dialog" aria-modal="true" aria-labelledby="modalPresetsTitle">
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <strong id="modalPresetsTitle">실측 5대 장애 시나리오 원클릭 프리셋</strong>
+        <button type="button" class="key key--sm" id="btnClosePresets">닫기</button>
+      </div>
+      <div class="modal-body">
+        <p class="panel-sub" style="margin-bottom:var(--space-sm);">
+          원하는 장애 시나리오를 선택하면 해당 제출물이 즉시 로드되고 관련 게이트로 이동합니다.
+        </p>
+        <div class="stack-gap" id="presetCardsContainer"></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="key key--sm key--warn" id="btnResetAllDemo">30건 전체 초기 상태로 리셋</button>
+        <button type="button" class="key key--sm key--primary" id="btnClosePresetsFoot">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 2: 2-Step Team Leader Final Submit Confirmation -->
+  <div class="modal-backdrop" id="modalFinalSubmit" role="dialog" aria-modal="true" aria-labelledby="modalFinalSubmitTitle">
+    <div class="modal-dialog" style="max-width:560px;">
+      <div class="modal-head">
+        <strong id="modalFinalSubmitTitle">팀장 최종제출 2단계 안전 확인</strong>
+        <button type="button" class="key key--sm" id="btnCloseFinalSubmit">취소</button>
+      </div>
+      <div class="modal-body" id="finalSubmitBody"></div>
+      <div class="modal-foot">
+        <button type="button" class="key key--sm" id="btnFinalSubmitCancel">닫기</button>
+        <button type="button" class="key key--sm key--primary" id="btnFinalSubmitConfirm">2단계 최종제출 확정 및 봉인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 3: ELO Original Document Side-by-Side Comparison -->
+  <div class="modal-backdrop" id="modalCompare" role="dialog" aria-modal="true" aria-labelledby="modalCompareTitle">
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <strong id="modalCompareTitle">원문 대조 뷰어 (요약 왜곡 방지)</strong>
+        <button type="button" class="key key--sm" id="btnCloseCompare">닫기</button>
+      </div>
+      <div class="modal-body">
+        <div class="arena-grid" id="compareModalGrid"></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="key key--sm key--primary" id="btnCloseCompareFoot">비교 완료</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script src="./data.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
